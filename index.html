@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 음식 칼로리 기록장</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- TensorFlow.js & Teachable Machine Image 라이브러리 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <div>
+                <h1>🍽️ AI 음식 칼로리 기록장</h1>
+                <p>음식 사진을 올리면 AI가 종류를 인식해 칼로리와 운동 시간을 계산하고 식단을 기록해 줍니다.</p>
+            </div>
+            <span id="model-status" class="status-badge">모델 확인 중</span>
+        </header>
+
+        <main class="main-grid">
+            <!-- 왼쪽: 사진 업로드 및 AI 분석 -->
+            <section class="card">
+                <h2>1. 음식 사진 업로드</h2>
+
+                <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="음식 사진 업로드 영역">
+                    <input id="image-input" type="file" accept="image/*" hidden>
+                    <div id="upload-placeholder" class="upload-placeholder">
+                        <span class="upload-icon">📷</span>
+                        <p>클릭하거나 음식 사진을 여기로 끌어다 놓으세요</p>
+                        <small>지원 형식: JPG, PNG, WEBP</small>
+                    </div>
+                    <img id="preview-img" class="preview-img" alt="업로드한 음식 미리보기" hidden>
+                </div>
+
+                <button id="predict-btn" class="btn btn-primary full-width" type="button" disabled>
+                    AI 다시 분석하기
+                </button>
+
+                <!-- AI 예측 결과 -->
+                <div class="result-box">
+                    <div class="result-row">
+                        <span class="label">AI 인식 결과</span>
+                        <strong id="detected-food">대기 중</strong>
+                    </div>
+                    <div class="bar-track">
+                        <div id="confidence-bar" class="bar-fill"></div>
+                    </div>
+                    <p id="confidence-text" class="confidence-text">정확도: 0%</p>
+                    <p id="confidence-warning" class="warning-text" hidden></p>
+                </div>
+
+                <!-- 모델 연결 전 또는 발표 테스트용 직접 선택 버튼 -->
+                <div class="manual-section">
+                    <p class="manual-title">직접 선택 / 빠른 테스트</p>
+                    <div class="manual-grid">
+                        <button class="manual-btn" type="button" data-food="라면">🍜 라면</button>
+                        <button class="manual-btn" type="button" data-food="치킨">🍗 치킨</button>
+                        <button class="manual-btn" type="button" data-food="피자">🍕 피자</button>
+                        <button class="manual-btn" type="button" data-food="김밥">🍙 김밥</button>
+                        <button class="manual-btn" type="button" data-food="샐러드">🥗 샐러드</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 오른쪽: 목표 게이지, 상세 계산, 식단 기록 -->
+            <div class="right-column">
+                <!-- 일일 목표 칼로리 -->
+                <section class="card">
+                    <div class="section-head">
+                        <h2>2. 오늘의 목표 칼로리</h2>
+                        <div class="goal-editor">
+                            <input id="daily-goal-input" type="number" min="500" max="10000" step="100" value="2000" aria-label="일일 목표 칼로리">
+                            <span>kcal</span>
+                            <button id="save-goal-btn" class="btn btn-small btn-outline" type="button">저장</button>
+                        </div>
+                    </div>
+                    <div class="bar-track goal-track">
+                        <div id="goal-bar" class="bar-fill goal-fill"></div>
+                    </div>
+                    <div class="goal-meta">
+                        <span id="goal-status-text">0 / 2,000 kcal (0%)</span>
+                        <span id="goal-remain-text">남은 칼로리: 2,000 kcal</span>
+                    </div>
+                </section>
+
+                <!-- 인분 조절 및 운동 환산 -->
+                <section class="card">
+                    <h2>3. 칼로리 계산 &amp; 식단 추가</h2>
+                    <div class="selected-food-header">
+                        <span id="food-info-emoji" class="food-emoji">🍽️</span>
+                        <div>
+                            <strong id="selected-food-name">음식을 선택하거나 사진을 올려주세요</strong>
+                            <p id="serving-desc" class="muted">1인분 기준 예상 칼로리가 표시됩니다.</p>
+                        </div>
+                    </div>
+
+                    <div class="control-grid">
+                        <div class="control-item">
+                            <span class="label">식사 구분</span>
+                            <select id="meal-type-select" class="select-input">
+                                <option value="아침">아침</option>
+                                <option value="점심" selected>점심</option>
+                                <option value="저녁">저녁</option>
+                                <option value="간식">간식</option>
+                            </select>
+                        </div>
+                        <div class="control-item">
+                            <span class="label">인분 조절</span>
+                            <div class="portion-control">
+                                <button id="portion-minus" class="portion-btn" type="button" aria-label="인분 줄이기">-</button>
+                                <strong id="portion-value">1인분</strong>
+                                <button id="portion-plus" class="portion-btn" type="button" aria-label="인분 늘리기">+</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="calc-grid">
+                        <div class="calc-box highlight">
+                            <span>예상 칼로리</span>
+                            <strong id="calc-kcal">0 kcal</strong>
+                        </div>
+                        <div class="calc-box">
+                            <span>걷기 환산</span>
+                            <strong id="walk-min">0분</strong>
+                        </div>
+                        <div class="calc-box">
+                            <span>달리기 환산</span>
+                            <strong id="run-min">0분</strong>
+                        </div>
+                    </div>
+                    <p class="note-text">※ 칼로리와 운동 시간(걷기 약 4 kcal/분, 달리기 약 10 kcal/분)은 참고용 추정치입니다.</p>
+
+                    <button id="add-meal-btn" class="btn btn-primary full-width" type="button" disabled>
+                        오늘 식단에 추가하기
+                    </button>
+                </section>
+
+                <!-- 오늘 먹은 식단 목록 -->
+                <section class="card">
+                    <div class="section-head">
+                        <div>
+                            <h2>4. 오늘의 식단 기록 (<span id="total-count">0</span>건)</h2>
+                            <small id="today-date" class="muted"></small>
+                        </div>
+                        <button id="reset-btn" class="btn btn-small btn-danger" type="button">전체 초기화</button>
+                    </div>
+                    <ul id="meal-list" class="meal-list">
+                        <li class="empty-msg">아직 기록된 식단이 없습니다.</li>
+                    </ul>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
